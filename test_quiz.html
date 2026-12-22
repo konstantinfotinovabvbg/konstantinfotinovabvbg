@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="UTF-8" />
+  <title>QA Тест — 5 въпроса за Screen AI Agent</title>
+  <style>
+    body { font-family: Segoe UI, sans-serif; background: #f3f4f6; color: #111827; margin: 0; padding: 24px; }
+    .wrap { max-width: 720px; margin: 0 auto; background: #fff; padding: 24px; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
+    h1 { margin-top: 0; color: #1e3a8a; font-size: 22px; }
+    .q { margin-bottom: 22px; padding-bottom: 16px; border-bottom: 1px solid #e5e7eb; }
+    .q-title { font-weight: 700; font-size: 16px; margin-bottom: 10px; }
+    .opt { display: block; padding: 7px 10px; margin: 5px 0; border: 1px solid #d1d5db; border-radius: 6px; cursor: pointer; font-size: 15px; }
+    .opt:hover { background: #f9fafb; }
+    textarea { width: 100%; box-sizing: border-box; padding: 10px; font-size: 15px; border: 1px solid #9ca3af; border-radius: 6px; min-height: 70px; font-family: inherit; }
+    button { background: #2563eb; color: #fff; border: none; padding: 10px 18px; border-radius: 8px; font-size: 15px; font-weight: 700; cursor: pointer; }
+    #result { margin-top: 14px; font-size: 16px; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Тест за проверка на Screen AI Agent (5 въпроса)</h1>
+
+    <div class="q">
+      <div class="q-title">1. Коя е най-голямата планета в Слънчевата система? (1 верен)</div>
+      <label class="opt"><input type="radio" name="q1" value="Марс" /> Марс</label>
+      <label class="opt"><input type="radio" name="q1" value="Юпитер" /> Юпитер</label>
+      <label class="opt"><input type="radio" name="q1" value="Сатурн" /> Сатурн</label>
+      <label class="opt"><input type="radio" name="q1" value="Венера" /> Венера</label>
+    </div>
+
+    <div class="q">
+      <div class="q-title">2. Колко минути има в 3 часа и 45 минути? (1 верен)</div>
+      <label class="opt"><input type="radio" name="q2" value="205" /> 205</label>
+      <label class="opt"><input type="radio" name="q2" value="215" /> 215</label>
+      <label class="opt"><input type="radio" name="q2" value="225" /> 225</label>
+      <label class="opt"><input type="radio" name="q2" value="245" /> 245</label>
+    </div>
+
+    <div class="q">
+      <div class="q-title">3. Кои от следните числа са прости числа? (няколко верни)</div>
+      <label class="opt"><input type="checkbox" name="q3" value="4" /> 4</label>
+      <label class="opt"><input type="checkbox" name="q3" value="7" /> 7</label>
+      <label class="opt"><input type="checkbox" name="q3" value="9" /> 9</label>
+      <label class="opt"><input type="checkbox" name="q3" value="13" /> 13</label>
+      <label class="opt"><input type="checkbox" name="q3" value="19" /> 19</label>
+    </div>
+
+    <div class="q">
+      <div class="q-title">4. Кои от изброените са уеб браузъри? (няколко верни)</div>
+      <label class="opt"><input type="checkbox" name="q4" value="Mozilla Firefox" /> Mozilla Firefox</label>
+      <label class="opt"><input type="checkbox" name="q4" value="Python" /> Python</label>
+      <label class="opt"><input type="checkbox" name="q4" value="Google Chrome" /> Google Chrome</label>
+      <label class="opt"><input type="checkbox" name="q4" value="Microsoft Edge" /> Microsoft Edge</label>
+      <label class="opt"><input type="checkbox" name="q4" value="PostgreSQL" /> PostgreSQL</label>
+    </div>
+
+    <div class="q">
+      <div class="q-title">5. Коя е столицата на България и коя река минава покрай град Видин? (свободен текст)</div>
+      <textarea id="q5" placeholder="Напишете отговора тук..."></textarea>
+    </div>
+
+    <button onclick="checkQuiz()">Провери отговорите</button>
+    <div id="result"></div>
+  </div>
+
+  <script>
+    function checkQuiz() {
+      let score = 0;
+      const q1 = document.querySelector('input[name="q1"]:checked')?.value;
+      if (q1 === "Юпитер") score++;
+
+      const q2 = document.querySelector('input[name="q2"]:checked')?.value;
+      if (q2 === "225") score++;
+
+      const q3 = Array.from(document.querySelectorAll('input[name="q3"]:checked')).map(e => e.value).sort().join(",");
+      if (q3 === "13,19,7") score++;
+
+      const q4 = Array.from(document.querySelectorAll('input[name="q4"]:checked')).map(e => e.value).sort().join(",");
+      if (q4 === "Google Chrome,Microsoft Edge,Mozilla Firefox") score++;
+
+      const q5 = document.getElementById("q5").value.toLowerCase();
+      if (q5.includes("софия") && q5.includes("дунав")) score++;
+
+      document.getElementById("result").textContent = `Резултат: ${score} / 5 верни`;
+    }
+  </script>
+</body>
+</html>
