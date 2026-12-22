@@ -24,7 +24,6 @@ import {
   downloadExtensionInstallerZip
 } from "./storage_and_zip.js";
 
-// Маркер, за да не третира разширението полетата на самото уеб приложение като цел за попълване
 const appMeta = document.createElement("meta");
 appMeta.name = "screen-ai-web-app";
 appMeta.content = "1";
@@ -69,6 +68,7 @@ const els = {
   answerBox: document.getElementById("answerBox"),
   statusText: document.getElementById("statusText"),
   folderStatusLabel: document.getElementById("folderStatusLabel"),
+  latencyLabel: document.getElementById("latencyLabel"),
   quotaLabel: document.getElementById("quotaLabel"),
   extStatusLabel: document.getElementById("extStatusLabel"),
   historyModal: document.getElementById("historyModal"),
@@ -105,7 +105,49 @@ let pipWindow = null;
 let pipCanvas = null;
 let pipAnswerBox = null;
 
+// Таймер за време на връзка с AI модела
+let aiTimerStart = 0;
+let aiTimerInterval = null;
+let lastLatencySec = 0;
+const aiLatencies = [];
+
 const CFG_KEY = "screen_ai_web_cfg_v1";
+
+function startAiTimer() {
+  if (aiTimerInterval) {
+    clearInterval(aiTimerInterval);
+    aiTimerInterval = null;
+  }
+  aiTimerStart = performance.now();
+  if (els.latencyLabel) {
+    els.latencyLabel.style.color = "#89DCEB";
+    els.latencyLabel.textContent = "⏱ AI: 0.0 сек...";
+  }
+  aiTimerInterval = setInterval(() => {
+    const sec = (performance.now() - aiTimerStart) / 1000;
+    if (els.latencyLabel) els.latencyLabel.textContent = `⏱ AI: ${sec.toFixed(1)} сек...`;
+  }, 100);
+}
+
+function stopAiTimer(ok = true) {
+  if (aiTimerInterval) {
+    clearInterval(aiTimerInterval);
+    aiTimerInterval = null;
+  }
+  const sec = aiTimerStart > 0 ? (performance.now() - aiTimerStart) / 1000 : 0;
+  lastLatencySec = sec;
+  if (els.latencyLabel) {
+    if (ok) {
+      aiLatencies.push(sec);
+      els.latencyLabel.style.color = sec < 2.5 ? "#A6E3A1" : (sec < 5.0 ? "#F9E2AF" : "#FAB387");
+      els.latencyLabel.textContent = `⏱ AI: ${sec.toFixed(2)} сек`;
+    } else {
+      els.latencyLabel.style.color = "#F38BA8";
+      els.latencyLabel.textContent = `⏱ Грешка (${sec.toFixed(2)} сек)`;
+    }
+  }
+  return sec;
+}
 
 function loadSettings() {
   try {
@@ -177,7 +219,7 @@ function updateQuotaUI(modelId, is429) {
   els.quotaLabel.textContent = quota.summaryText();
 }
 
-// --- Мост към браузърното разширение и Обединения Жив маркер ---
+// --- Мост към браузърното разширение ---
 window.addEventListener("message", async (ev) => {
   if (ev.source !== window || !ev.data) return;
 
@@ -207,7 +249,6 @@ async function handleExternalMarkerCapture({ base64, dataUrl, targetTabId, targe
   stopLiveLoop();
   els.emptyPlaceholder.classList.add("hidden");
 
-  // Показваме снимката от Живия маркер в уеб интерфейса
   const im = new Image();
   im.onload = () => {
     els.previewCanvas.width = im.naturalWidth;
@@ -441,6 +482,7 @@ async function runVisionPipeline({ step, ts, base64, dataUrl, blob, structured, 
 
   const startIndex = Math.max(0, els.visionModelSelect.selectedIndex);
   els.answerBox.value = "⏳ Агентът анализира изображението...";
+  startAiTimer();
 
   try {
     const { modelId, rawText } = await generateVisionAnswer({
@@ -454,7 +496,10 @@ async function runVisionPipeline({ step, ts, base64, dataUrl, blob, structured, 
       onQuota: updateQuotaUI
     });
 
+    const elapsed = stopAiTimer(true);
+    const latencySec = Number(elapsed.toFixed(2));
     lastUsedModelId = modelId;
+
     const parsed = (structured || presetKey === "form")
       ? parseSmartResponse(rawText)
       : { kind: "text", answer: rawText, targets: [], fields: [] };
@@ -465,6 +510,7 @@ async function runVisionPipeline({ step, ts, base64, dataUrl, blob, structured, 
 
     await saveStepToDB({
       step, timestamp: ts, model: modelId,
+      latencySec,
       preset: PRESET_PROMPTS[presetKey]?.label || presetKey,
       imageDataUrl: dataUrl, answer: answerText, parsed
     });
@@ -506,9 +552,10 @@ async function runVisionPipeline({ step, ts, base64, dataUrl, blob, structured, 
       }
     }
 
-    setStatus(`Готово (${modelId})! Стъпка #${String(step).padStart(4, "0")} е запазена.`);
+    setStatus(`Готово (${modelId}, ${latencySec} сек)! Стъпка #${String(step).padStart(4, "0")} е запазена.`);
     return { modelId, parsed };
   } catch (err) {
+    stopAiTimer(false);
     els.answerBox.value = `❌ Грешка: ${err.message}`;
     setStatus(`Грешка: ${err.message}`);
     if (fromMarkerRelay) {
@@ -528,6 +575,7 @@ async function runSecondOpinion() {
   const firstAns = els.answerBox.value.trim();
   const firstModel = lastUsedModelId || "първи модел";
   setStatus(`⚖ Запитване за второ мнение към ${visionModels[altIndex].label}...`);
+  startAiTimer();
 
   try {
     const prompt = buildPrompt({
@@ -540,12 +588,14 @@ async function runSecondOpinion() {
       apiKey, models: visionModels, startIndex: altIndex, autoFallback: false,
       prompt, base64Png: currentSnapshotBase64, onStatus: setStatus, onQuota: updateQuotaUI
     });
+    const elapsed = stopAiTimer(true);
     const match = firstAns.toLowerCase() === rawText.trim().toLowerCase();
     const verdict = match ? "✅ Моделите съвпадат!" : "⚠ Има разлика — проверете.";
     els.answerBox.value = `1️⃣ ${firstModel}:\n${firstAns}\n\n2️⃣ ⚖ ${modelId}:\n${rawText}\n\n${verdict}`;
     if (pipAnswerBox && pipWindow && !pipWindow.closed) pipAnswerBox.textContent = rawText;
-    setStatus(`⚖ Второ мнение готово (${modelId}).`);
+    setStatus(`⚖ Второ мнение готово (${modelId}, ${elapsed.toFixed(2)} сек).`);
   } catch (err) {
+    stopAiTimer(false);
     setStatus(`Грешка при второ мнение: ${err.message}`);
   }
 }
@@ -654,6 +704,7 @@ async function toggleMicQuestion() {
 
     setStatus("🎙 Изпращане на гласа и екрана към Gemini Live...");
     els.answerBox.value = "🎙 Обработка на гласовия въпрос...";
+    startAiTimer();
 
     try {
       const { modelId, transcript } = await askVoiceQuestionLive({
@@ -666,11 +717,13 @@ async function toggleMicQuestion() {
         volumePct: Number(els.volumeRange.value),
         onQuota: updateQuotaUI
       });
+      const elapsed = stopAiTimer(true);
       const text = transcript || "(Гласовият отговор беше възпроизведен.)";
       els.answerBox.value = text;
       if (pipAnswerBox && pipWindow && !pipWindow.closed) pipAnswerBox.textContent = text;
-      setStatus(`🎙 Отговор от ${modelId}!`);
+      setStatus(`🎙 Отговор от ${modelId} за ${elapsed.toFixed(2)} сек!`);
     } catch (err) {
+      stopAiTimer(false);
       els.answerBox.value = `❌ ${err.message}`;
       setStatus(`Грешка от Live Voice: ${err.message}`);
     }
@@ -724,8 +777,9 @@ async function openHistoryModal() {
   const rev = [...steps].reverse();
   rev.forEach((s, idx) => {
     const div = document.createElement("div");
+    const latStr = s.latencySec != null ? ` (${s.latencySec}с)` : "";
     div.className = "history-item" + (idx === 0 ? " active" : "");
-    div.textContent = `#${String(s.step).padStart(4, "0")} | ${s.model} | ${(s.answer || "").slice(0, 28)}`;
+    div.textContent = `#${String(s.step).padStart(4, "0")} | ${s.model}${latStr} | ${(s.answer || "").slice(0, 26)}`;
     div.onclick = () => {
       document.querySelectorAll(".history-item").forEach((el) => el.classList.remove("active"));
       div.classList.add("active");
@@ -737,7 +791,8 @@ async function openHistoryModal() {
 }
 
 function showHistoryDetail(s) {
-  els.historyMeta.textContent = `Стъпка #${String(s.step).padStart(4, "0")} • ${s.timestamp} • ${s.model}`;
+  const latStr = s.latencySec != null ? ` • ⏱ ${s.latencySec} сек` : "";
+  els.historyMeta.textContent = `Стъпка #${String(s.step).padStart(4, "0")} • ${s.timestamp} • ${s.model}${latStr}`;
   els.historyAnswer.textContent = s.answer || "";
   if (s.imageDataUrl) {
     els.historyImg.src = s.imageDataUrl;
@@ -840,6 +895,23 @@ async function init() {
       setStatus(err.message);
     }
   };
+
+  if (els.latencyLabel) {
+    els.latencyLabel.onclick = () => {
+      if (!aiLatencies.length) {
+        alert("Все още няма завършени заявки в тази сесия.");
+        return;
+      }
+      const avg = aiLatencies.reduce((a, b) => a + b, 0) / aiLatencies.length;
+      alert(
+        `Завършени заявки: ${aiLatencies.length}\n` +
+        `Последно време: ${lastLatencySec.toFixed(2)} сек\n` +
+        `Средно време: ${avg.toFixed(2)} сек\n` +
+        `Най-бърз: ${Math.min(...aiLatencies).toFixed(2)} сек\n` +
+        `Най-бавен: ${Math.max(...aiLatencies).toFixed(2)} сек`
+      );
+    };
+  }
 
   els.quotaLabel.onclick = () => alert(quota.detailedText());
 
